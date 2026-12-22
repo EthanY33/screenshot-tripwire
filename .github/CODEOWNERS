@@ -1,0 +1,12 @@
+# The files that decide what passes.
+/.github/                @EthanY33
+/.claude/                @EthanY33
+/scripts/check.sh        @EthanY33
+/test/                   @EthanY33
+/package.json            @EthanY33
+/package-lock.json       @EthanY33
+/REVIEW.md               @EthanY33
+
+# Risky paths: these rewrite a hook in somebody else's repo.
+/lib/hook-compose.mjs    @EthanY33
+/lib/install-hooks.mjs   @EthanY33
