@@ -5,20 +5,6 @@
 //   screenshot-tripwire install-hooks               # install pre-commit gate
 //   screenshot-tripwire help
 
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname  = path.dirname(__filename);
-const LIB        = path.resolve(__dirname, "..", "lib");
-
-const COMMANDS = {
-  audit:           "audit.mjs",
-  check:           "check.mjs",
-  "install-hooks": "install-hooks.mjs",
-};
-
 function help(exit = 0) {
   console.log(`screenshot-tripwire — pattern-checker for marketing image assets
 
@@ -41,15 +27,20 @@ const [, , cmd, ...rest] = process.argv;
 
 if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") help(0);
 
-const script = COMMANDS[cmd];
-if (!script) {
-  console.error(`screenshot-tripwire: unknown command "${cmd}"\n`);
-  help(64);
+try {
+  if (cmd === "audit") {
+    const { runAuditCli } = await import("../lib/audit.mjs");
+    await runAuditCli(rest);
+  } else if (cmd === "check") {
+    await import("../lib/check.mjs");
+  } else if (cmd === "install-hooks") {
+    const { installHooks } = await import("../lib/install-hooks.mjs");
+    process.exitCode = installHooks().ok ? 0 : 1;
+  } else {
+    console.error(`screenshot-tripwire: unknown command "${cmd}"\n`);
+    help(64);
+  }
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
 }
-
-const child = spawn(process.execPath, [path.join(LIB, script), ...rest], {
-  stdio: "inherit",
-});
-// A child killed by a signal reports code null: fail closed, never exit 0.
-child.on("error", (e) => { console.error(`screenshot-tripwire: failed to run ${cmd}: ${e.message}`); process.exit(1); });
-child.on("exit", (code) => process.exit(code ?? 1));
