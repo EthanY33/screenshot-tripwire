@@ -1,11 +1,11 @@
 // Regression tests for `check`: staged-blob audit, -z name handling, large
-// staged lists, subdirectory cwd, and CLI signal handling. Each test builds a
+// staged lists, subdirectory cwd, and in-process CLI handling. Each test builds a
 // throwaway git repo and runs lib/check.mjs inside it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,9 +151,27 @@ test("check does not match a sibling directory sharing the prefix text", async (
   });
 });
 
-test("cli maps a child killed by a signal to a nonzero exit (never code ?? 0)", async () => {
-  const src = await readFile(CLI, "utf8");
-  assert.doesNotMatch(src, /code \?\? 0/);
-  assert.match(src, /code \?\? 1/);
-  assert.match(src, /child\.on\("error"/);
+test("CLI runs check in process, loads decoders lazily and fails closed", async () => {
+  await withRepo(async (repo) => {
+    const cli = path.join(repo, "bin", "cli.mjs");
+    const gate = path.join(repo, "lib", "check.mjs");
+    await mkdir(path.dirname(cli));
+    await mkdir(path.dirname(gate));
+    await copyFile(CLI, cli);
+    await copyFile(CHECK, gate);
+    const run = () => spawnSync(process.execPath, [cli, "check"], { cwd: repo, encoding: "utf8" });
+    const skipped = run();
+    assert.equal(skipped.status, 0, skipped.stderr);
+    assert.match(skipped.stdout, /skipping/);
+
+    await writeFile(gate, 'console.log(process.pid); throw new Error("probe failure");');
+    const failed = run();
+    assert.equal(failed.status, 1);
+    assert.equal(Number(failed.stdout), failed.pid);
+    assert.match(failed.stderr, /probe failure/);
+
+    await writeFile(gate, 'process.kill(process.pid, "SIGTERM");');
+    const killed = run();
+    assert.ok(killed.signal || killed.status > 0);
+  });
 });
